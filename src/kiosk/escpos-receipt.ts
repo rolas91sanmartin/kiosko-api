@@ -121,3 +121,12 @@ export function buildEscPosReceipt(
   if (options.cutPaper) command(GS, 0x56, 0x42, 0x00); // Corte parcial.
   return Buffer.concat(chunks);
 }
+
+export function buildBonusReceipt(receipt: import('./aguinaldo').BonusReceipt, options: EscPosReceiptOptions) {
+  const rule = '-'.repeat(options.columns) + '\n';
+  const content = 'INDUSTRIAL COMERCIAL SAN MARTIN\nSOBRE DE AGUINALDO ' + receipt.year + '\n' +
+    'EMPLEADO: ' + receipt.code + '\n' + wrap(receipt.name, options.columns) + '\n' + rule +
+    receipt.items.map(item => pair(item.label, money(item.amount), options.columns)).join('') + rule;
+  return Buffer.concat([Buffer.from([ESC, 64, ESC, 116, 2]), encodeCp850(content),
+    Buffer.from([ESC, 100, 5]), Buffer.from(options.cutPaper ? [GS, 86, 66, 0] : [])]);
+}

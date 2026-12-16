@@ -1,3 +1,5 @@
+import { buildBonusReceipt } from './escpos-receipt';
+import type { BonusReceipt } from './aguinaldo';
 import { Injectable } from '@nestjs/common';
 import { execFile } from 'node:child_process';
 import type { PayrollEnvelopeRow, PayrollPeriod, ReceiptPrintResult } from './contracts';
@@ -27,6 +29,16 @@ export class ReceiptPrinterService {
     const matches = printers.filter(name => name.toLowerCase().includes(model));
     if (matches.length === 1) return matches[0];
     throw new Error(`No se encontró la impresora '${configured}'. Disponibles: ${printers.join(', ') || 'ninguna'}.`);
+  }
+
+  async printBonus(receipt: BonusReceipt): Promise<ReceiptPrintResult> {
+    const printerName = await this.resolvePrinter();
+    const width = Number(process.env.KIOSK_RECEIPT_WIDTH_MM || 76);
+    await printWindowsRaw(printerName, buildBonusReceipt(receipt, {
+      columns: width >= 76 ? 42 : width >= 69 ? 38 : 32,
+      cutPaper: process.env.KIOSK_RECEIPT_RAW_CUT !== 'false'
+    }));
+    return { printed: true, printerName };
   }
 
   async print(rows: PayrollEnvelopeRow[], period: PayrollPeriod): Promise<ReceiptPrintResult> {

@@ -1,4 +1,6 @@
 import { Injectable, OnModuleDestroy } from '@nestjs/common';
+import { bonusReceipt, fields } from './aguinaldo';
+import { ConflictException } from '@nestjs/common';
 import * as sql from 'mssql';
 import type { MovementCode, PayrollEnvelopeRow, ReportFilters } from './contracts';
 
@@ -90,6 +92,28 @@ export class SqlServerRepository implements OnModuleDestroy {
     const rows = (result.recordset ?? []) as DbRow[];
     const totalRecords = Number(rows[0]?.TotalRegistros ?? 0);
     return { periods: rows.map(row => ({ from: String(row.Fecha_Inicial ?? ''), to: String(row.Fecha_Final ?? ''), consecutive: Number(row.consecutivo_pla), totalRecords })).filter(p => Number.isInteger(p.consecutive)), page: safePage, pageSize, totalRecords };
+  }
+
+  async bonusAvailability(employee: { code: string; payrollCode: number }) {
+    const result = await (await this.connection()).request()
+      .input('Empleado', sql.Int, Number(employee.code)).input('Nomina', sql.Int, employee.payrollCode)
+      .execute('dbo.KioskoDisponibilidadAguinaldo');
+    const row = fields(result.recordset?.[0] ?? {});
+    const year = Number(row.ano);
+    const available = (row.disponible === true || row.disponible === 1) && row.estado === 'HISTORICO'
+      && Number(row.empleado) === Number(employee.code) && Number(row.nomina) === employee.payrollCode
+      && Number.isInteger(year) && year > 0;
+    return { available, year };
+  }
+
+  async bonusEnvelope(employee: { code: string; payrollCode: number; name: string }, year: number) {
+    const current = await this.bonusAvailability(employee);
+    if (!current.available || current.year !== year) throw new ConflictException('El aguinaldo ya no está disponible.');
+    // Opción 8 consulta el histórico. La opción 5 elimina registros de movimientos.
+    const result = await (await this.connection()).request()
+      .input('OpcionOperacion', sql.Int, 8).input('codnomina', sql.Int, employee.payrollCode)
+      .input('ano', sql.Int, year).execute('dbo.CalcAgui');
+    return bonusReceipt(result.recordset, employee, year);
   }
 
   async paymentEnvelope(employeeCode: string, consecutive: number, payrollCode: number): 
